@@ -1,0 +1,102 @@
+name: Docker Compose Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  docker-compose-test:
+    name: Test Docker Compose Deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup environment file
+        run: |
+          cp .env.example .env
+
+      - name: Validate Docker Compose configuration
+        run: |
+          docker compose config
+
+      - name: Build and start Docker Compose services
+        run: |
+          docker compose up --build -d
+
+      - name: Wait for backend service health
+        run: |
+          echo "Waiting for backend service to become healthy..."
+          timeout=90
+          elapsed=0
+          while true; do
+            status=$(docker inspect --format='{{json .State.Health.Status}}' kaamclear-backend 2>/dev/null || echo '"unknown"')
+            if [ "$status" = '"healthy"' ]; then
+              echo "Backend is healthy!"
+              break
+            fi
+            if [ "$status" = '"unhealthy"' ]; then
+              echo "Error: Backend container reported unhealthy status."
+              docker compose logs backend
+              exit 1
+            fi
+            if [ $elapsed -ge $timeout ]; then
+              echo "Timeout ($timeout s) waiting for backend to become healthy."
+              exit 1
+            fi
+            echo "Waiting for backend healthcheck: $status ($elapsed/$timeout s)..."
+            sleep 3
+            elapsed=$((elapsed + 3))
+          done
+
+      - name: Verify backend and frontend endpoints
+        run: |
+          echo "Verifying backend health endpoint (http://localhost:8000/health)..."
+          backend_status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health)
+          echo "Backend HTTP status: $backend_status"
+          if [ "$backend_status" != "200" ]; then
+            echo "Error: Backend returned HTTP $backend_status instead of 200"
+            exit 1
+          fi
+
+          echo "Verifying frontend web app endpoint (http://localhost:5173/)..."
+          frontend_status=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/)
+          echo "Frontend HTTP status: $frontend_status"
+          if [ "$frontend_status" != "200" ]; then
+            echo "Error: Frontend returned HTTP $frontend_status instead of 200"
+            exit 1
+          fi
+
+          echo "Verifying frontend-to-backend proxy endpoint (http://localhost:5173/api/sessions)..."
+          api_proxy_status=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:5173/api/sessions \
+            -H "Content-Type: application/json" \
+            -d '{"dailyWage": 500, "workingHours": 8, "overtime": 100, "paymentSchedule": "Every Saturday", "contractorLanguage": "te", "workerLanguage": "hi"}')
+          echo "API proxy HTTP status: $api_proxy_status"
+          if [ "$api_proxy_status" != "201" ]; then
+            echo "Error: API proxy returned HTTP $api_proxy_status instead of 201"
+            exit 1
+          fi
+
+          echo "All health and connectivity checks passed successfully!"
+
+      - name: Inspect container logs on failure
+        if: failure()
+        run: |
+          echo "=== Docker Compose Status ==="
+          docker compose ps -a
+          echo "=== Backend Container Logs ==="
+          docker compose logs backend
+          echo "=== Frontend Container Logs ==="
+          docker compose logs frontend
+
+      - name: Cleanup Docker Compose resources
+        if: always()
+        run: |
+          docker compose down -v
