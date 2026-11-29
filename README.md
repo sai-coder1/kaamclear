@@ -128,18 +128,86 @@ The end-to-end workflow was verified across two live browser instances in Playwr
 
 ## Environment Setup
 
-KaamClear requires an API subscription key from [Sarvam AI](https://www.sarvam.ai/).
+KaamClear requires an API subscription key from [Sarvam AI](https://www.sarvam.ai/) for speech-to-text, translation, and audio narration.
 
-1. Create a `.env` file in the `backend/` directory:
+1. Copy the sample environment template to create `.env`:
    ```bash
-   # backend/.env
+   cp .env.example .env
+   # On Windows PowerShell:
+   # Copy-Item .env.example .env
+   ```
+2. Open `.env` and set your key:
+   ```bash
    SARVAM_API_KEY=your_sarvam_api_key_here
    ```
-2. Verify that `backend/.env` is ignored by Git (it is listed in `.gitignore` and must never be committed).
+3. Verify that `.env` is ignored by Git (`.env` is excluded in `.gitignore` and must never be committed).
 
 ---
 
-## Local Run Instructions
+## Docker Compose Quick Start (Recommended)
+
+KaamClear includes complete Docker Compose orchestration for running both the React frontend and FastAPI backend with SQLite volume persistence.
+
+### 1. Prerequisites
+* **Docker Engine:** v24.0+
+* **Docker Compose:** v2.20+
+* **Sarvam AI API Key** (in `.env`)
+
+### 2. Fresh-Clone Instructions
+```bash
+# 1. Clone the repository
+git clone https://github.com/sai-coder1/kaamclear.git
+cd kaamclear
+
+# 2. Configure environment variables
+cp .env.example .env
+# Windows PowerShell: Copy-Item .env.example .env
+
+# Edit .env and supply your SARVAM_API_KEY
+# SARVAM_API_KEY=your_actual_key_here
+
+# 3. Build images and start all services
+docker compose up --build
+```
+
+### 3. Service Ports & Access URLs
+Once the containers are running:
+* **Frontend Web App:** [`http://localhost:5173`](http://localhost:5173) (Served via Nginx container with SPA routing)
+* **Backend API Base:** [`http://localhost:8000`](http://localhost:8000) (FastAPI container)
+* **Interactive API Docs:** [`http://localhost:8000/docs`](http://localhost:8000/docs)
+* **Backend Healthcheck:** [`http://localhost:8000/health`](http://localhost:8000/health)
+
+### 4. Architecture & Networking in Docker
+* **Browser-to-Service Communication:** The React application executes in the host web browser. API calls resolve to `http://127.0.0.1:8000` on the host, communicating directly with the backend container exposed on port 8000. Additionally, the Nginx container provides a reverse-proxy route (`/api/`) forwarding to `http://backend:8000`.
+* **Data Persistence:** SQLite data is stored in the named Docker volume `kaamclear-backend-data` mounted at `/app/data/sessions.db`. Agreement sessions and responses remain intact across container restarts and image rebuilds.
+* **Healthchecks & Startup Ordering:** The backend container performs automated `curl` healthchecks against `/health`. The frontend container waits for the backend to become healthy before accepting traffic (`condition: service_healthy`).
+
+### 5. Troubleshooting & Commands
+```bash
+# Follow logs from both containers
+docker compose logs -f
+
+# Follow logs from a specific container
+docker compose logs -f backend
+docker compose logs -f frontend
+
+# Check container health status
+docker compose ps
+
+# Stop containers without losing SQLite database records
+docker compose down
+
+# Stop containers and reset the persistent SQLite database volume
+docker compose down -v
+
+# Rebuild containers from scratch
+docker compose build --no-cache
+docker compose up
+```
+
+---
+
+## Local Run Instructions (Without Docker)
 
 ### 1. Prerequisites
 * **Node.js:** v18+ (v20+ recommended)
@@ -216,11 +284,3 @@ python -u backend/test_two_browser_e2e.py
 npm --prefix frontend run lint
 npm --prefix frontend run build
 ```
-
----
-
-## Docker Support
-
-> [!IMPORTANT]
-> **Docker Status:** **Pending.**
-> Containerized deployment via `docker-compose.yml` is planned for a future milestone and will be added once multi-service configuration and container networking have been tested.

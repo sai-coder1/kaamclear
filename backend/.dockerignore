@@ -1,0 +1,16 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+*.env
+sessions.db
+*.db
+*.wav
+*.mp3
+.pytest_cache/
+.coverage
+test_browser_ui.mjs
+test_e2e_live.js

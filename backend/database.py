@@ -14,6 +14,9 @@ def get_db_path(db_path: Optional[str] = None) -> str:
 
 def get_db_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     path = get_db_path(db_path)
+    db_dir = os.path.dirname(path)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
