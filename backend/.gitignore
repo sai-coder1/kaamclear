@@ -1,0 +1,38 @@
+# Environment variables and secrets
+.env
+*.env
+.env.*
+
+# Audio files & recordings
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.flac
+
+# Python virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Trial test scripts
+test_browser_ui.mjs
+test_e2e_live.js
