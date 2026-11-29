@@ -1,3 +1,4 @@
+from __future__ import annotations
 import os
 import asyncio
 import tempfile
@@ -396,6 +397,23 @@ class SessionUpdateRequest(BaseModel):
         return v
 
 
+class WorkerResponseItem(BaseModel):
+    id: int
+    session_id: str
+    agreement_version: int
+    response_type: str
+    message: Optional[str] = None
+    translated_message: Optional[str] = None
+    selected_terms: List[str] = Field(default_factory=list)
+    audio_base64: Optional[str] = None
+    contractor_reply: Optional[str] = None
+    contractor_reply_translated: Optional[str] = None
+    contractor_reply_audio_base64: Optional[str] = None
+    contractor_reply_at: Optional[str] = None
+    is_stale: bool = False
+    created_at: str
+
+
 class SessionResponse(BaseModel):
     session_id: str
     shareable_url: str
@@ -436,23 +454,6 @@ class WorkerResponseCreateRequest(BaseModel):
         if v not in valid_types:
             raise ValueError(f"Invalid response_type '{v}'. Must be one of: {sorted(valid_types)}")
         return v
-
-
-class WorkerResponseItem(BaseModel):
-    id: int
-    session_id: str
-    agreement_version: int
-    response_type: str
-    message: Optional[str] = None
-    translated_message: Optional[str] = None
-    selected_terms: List[str] = Field(default_factory=list)
-    audio_base64: Optional[str] = None
-    contractor_reply: Optional[str] = None
-    contractor_reply_translated: Optional[str] = None
-    contractor_reply_audio_base64: Optional[str] = None
-    contractor_reply_at: Optional[str] = None
-    is_stale: bool = False
-    created_at: str
 
 
 class ContractorReplyRequest(BaseModel):
