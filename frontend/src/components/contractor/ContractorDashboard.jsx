@@ -233,7 +233,7 @@ export function ContractorDashboard({ onCreateNew, onReopenAgreement, onBack }) 
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E75D2E] hover:bg-[#D25023] text-white text-xs sm:text-sm font-semibold shadow-xs hover:shadow-sm transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>{t('contractorDashboard.newAgreementBtn') || '+ Create New Agreement'}</span>
+              <span>{(t('contractorDashboard.newAgreementBtn') || 'Create New Agreement').replace(/^\+\s*/, '')}</span>
             </button>
 
             <LanguageSwitcher />

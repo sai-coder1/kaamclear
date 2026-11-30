@@ -252,7 +252,7 @@ export const translations = {
     contractorDashboard: {
       title: 'My Agreements',
       subtitle: 'View, reopen, and manage verbal work agreements with your workers.',
-      newAgreementBtn: '+ Create New Agreement',
+      newAgreementBtn: 'Create New Agreement',
       reopenBtn: 'Reopen Agreement',
       copyLinkBtn: 'Copy Worker Link',
       copiedNotice: 'Link Copied!',
@@ -509,7 +509,7 @@ export const translations = {
     contractorDashboard: {
       title: 'నా ఒప్పందాలు',
       subtitle: 'కార్మికులతో మాట్లాడిన పని ఒప్పందాలను వీక్షించండి, తిరిగి తెరవండి మరియు నిర్వహించండి.',
-      newAgreementBtn: '+ కొత్త ఒప్పందాన్ని సృష్టించండి',
+      newAgreementBtn: 'కొత్త ఒప్పందాన్ని సృష్టించండి',
       reopenBtn: 'ఒప్పందాన్ని తెరవండి',
       copyLinkBtn: 'కార్మికుడి లింక్ కాపీ చేయండి',
       copiedNotice: 'లింక్ కాపీ చేయబడింది!',
@@ -766,7 +766,7 @@ export const translations = {
     contractorDashboard: {
       title: 'मेरे समझौते',
       subtitle: 'श्रमिकों के साथ अपने मौखिक कार्य समझौतों को देखें, दोबारा खोलें और प्रबंधित करें।',
-      newAgreementBtn: '+ नया समझौता बनाएं',
+      newAgreementBtn: 'नया समझौता बनाएं',
       reopenBtn: 'समझौता खोलें',
       copyLinkBtn: 'श्रमिक लिंक कॉपी करें',
       copiedNotice: 'लिंक कॉपी हो गया!',

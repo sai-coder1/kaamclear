@@ -12,54 +12,79 @@ import { AgreementSessionPreview } from './components/session/AgreementSessionPr
 const STORAGE_KEYS = {
   USER_ROLE: 'kaamclear_user_role',
   WORKER_SESSION_ID: 'kaamclear_worker_session_id',
+  ACTIVE_STEP: 'kaamclear_active_step',
+  ACTIVE_AGREEMENT: 'kaamclear_active_agreement',
+}
+
+function getInitialStep() {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const sharedSession = params.get('session') || params.get('sessionId')
+
+    // 1. Shared worker link containing ?session=... or ?sessionId=...
+    // Must open the correct Worker Agreement directly without language/role onboarding (Requirement 5)
+    if (sharedSession) {
+      localStorage.setItem(STORAGE_KEYS.USER_ROLE, 'worker')
+      localStorage.setItem(STORAGE_KEYS.WORKER_SESSION_ID, sharedSession)
+      return 4
+    }
+
+    // Explicit query params (for testing or direct step links)
+    const explicitStep = parseInt(params.get('step'), 10)
+    if (explicitStep >= 1 && explicitStep <= 6) return explicitStep
+
+    const roleParam = params.get('role')
+    if (roleParam === 'contractor') return 3
+    if (roleParam === 'worker') return 4
+
+    // 2. Check if current page load is a browser reload/refresh of an ongoing session (Requirement 6)
+    const navEntries = typeof window !== 'undefined' && window.performance?.getEntriesByType?.('navigation')
+    const isReload =
+      (navEntries && navEntries.length > 0 && navEntries[0].type === 'reload') ||
+      (typeof window !== 'undefined' && window.performance?.navigation?.type === 1)
+
+    if (isReload) {
+      // In reload, restore active step from history state or sessionStorage
+      const historyStep = window.history.state?.step
+      if (typeof historyStep === 'number' && historyStep >= 1 && historyStep <= 6) {
+        return historyStep
+      }
+      const sessionStep = parseInt(sessionStorage.getItem(STORAGE_KEYS.ACTIVE_STEP), 10)
+      if (sessionStep >= 1 && sessionStep <= 6) {
+        return sessionStep
+      }
+      // If reload happened with active agreement data preserved in sessionStorage, preserve Step 5
+      const savedAgreement = sessionStorage.getItem(STORAGE_KEYS.ACTIVE_AGREEMENT)
+      if (savedAgreement) {
+        const savedRole = localStorage.getItem(STORAGE_KEYS.USER_ROLE)
+        if (savedRole === 'worker') return 4
+        return 5
+      }
+    }
+
+    // 3. Fresh visit to the base URL (/):
+    // Clear any transient active step/agreement from previous sessions
+    try {
+      sessionStorage.removeItem(STORAGE_KEYS.ACTIVE_STEP)
+      sessionStorage.removeItem(STORAGE_KEYS.ACTIVE_AGREEMENT)
+    } catch {
+      // ignore
+    }
+
+    // A fresh visit to the base URL MUST show Language Selection (Step 1) first (Requirement 1)
+    return 1
+  } catch {
+    return 1
+  }
 }
 
 function MainContent() {
-  const [currentStep, setCurrentStep] = useState(() => {
-    try {
-      const params = new URLSearchParams(window.location.search)
-      const sharedSession = params.get('session') || params.get('sessionId')
-
-      // If a shared session link is opened, route directly to the Worker Interface
-      if (sharedSession) {
-        localStorage.setItem(STORAGE_KEYS.USER_ROLE, 'worker')
-        localStorage.setItem(STORAGE_KEYS.WORKER_SESSION_ID, sharedSession)
-        return 4
-      }
-
-      // If history state records an active step (e.g. page reload on Step 5)
-      if (typeof window.history.state?.step === 'number' && window.history.state.step >= 1 && window.history.state.step <= 6) {
-        return window.history.state.step
-      }
-
-      const explicitStep = parseInt(params.get('step'), 10)
-      if (explicitStep >= 1 && explicitStep <= 6) return explicitStep
-
-      const roleParam = params.get('role')
-      if (roleParam === 'contractor') return 3
-      if (roleParam === 'worker') return 4
-
-      // Persistent role restored from localStorage (Requirement 4)
-      const savedRole = localStorage.getItem(STORAGE_KEYS.USER_ROLE)
-      if (savedRole === 'contractor') {
-        // Return to Contractor Dashboard on reload/reopen
-        return 3
-      }
-      if (savedRole === 'worker') {
-        const savedWorkerSession = localStorage.getItem(STORAGE_KEYS.WORKER_SESSION_ID)
-        if (savedWorkerSession) return 4
-      }
-
-      return 1
-    } catch {
-      return 1
-    }
-  }) // 1 = Language, 2 = Role, 3 = Contractor Dashboard, 4 = Worker Interface, 5 = Active Session, 6 = Contractor Agreement Create/Edit
+  const [currentStep, setCurrentStep] = useState(getInitialStep) // 1 = Language, 2 = Role, 3 = Contractor Dashboard, 4 = Worker Interface, 5 = Active Session, 6 = Contractor Agreement Create/Edit
 
   // State to pass extracted & corrected agreement terms to worker interface & shared session
   const [agreementData, setAgreementData] = useState(() => {
     try {
-      const saved = sessionStorage.getItem('kaamclear_active_agreement')
+      const saved = sessionStorage.getItem(STORAGE_KEYS.ACTIVE_AGREEMENT)
       if (saved) return JSON.parse(saved)
     } catch {
       // ignore
@@ -74,11 +99,18 @@ function MainContent() {
     }
   })
 
-  // Synchronized step navigation with browser history support (Requirement 7)
+  // Synchronized step navigation with browser history support (Requirement 7 & 8)
   const navigateToStep = (newStep, replace = false) => {
     setCurrentStep((prevStep) => {
       if (prevStep === newStep) return prevStep
       try {
+        if (newStep === 1) {
+          sessionStorage.removeItem(STORAGE_KEYS.ACTIVE_STEP)
+          sessionStorage.removeItem(STORAGE_KEYS.ACTIVE_AGREEMENT)
+        } else {
+          sessionStorage.setItem(STORAGE_KEYS.ACTIVE_STEP, newStep.toString())
+        }
+
         if (replace) {
           window.history.replaceState({ step: newStep }, '')
         } else {
@@ -91,7 +123,7 @@ function MainContent() {
     })
   }
 
-  // Handle browser back and forward button navigation (Requirement 7)
+  // Handle browser back and forward button navigation (Requirement 7 & 8)
   useEffect(() => {
     try {
       if (!window.history.state || typeof window.history.state.step !== 'number') {
@@ -105,6 +137,15 @@ function MainContent() {
       const targetStep = event.state?.step
       if (typeof targetStep === 'number' && targetStep >= 1 && targetStep <= 6) {
         setCurrentStep(targetStep)
+        try {
+          if (targetStep === 1) {
+            sessionStorage.removeItem(STORAGE_KEYS.ACTIVE_STEP)
+          } else {
+            sessionStorage.setItem(STORAGE_KEYS.ACTIVE_STEP, targetStep.toString())
+          }
+        } catch {
+          // ignore
+        }
       } else {
         // Sensible fallback when no state is recorded on back navigation
         const savedRole = localStorage.getItem(STORAGE_KEYS.USER_ROLE)
@@ -113,6 +154,8 @@ function MainContent() {
           setCurrentStep((curr) => (curr === 5 || curr === 6 ? 3 : curr))
         } else if (savedRole === 'worker') {
           setCurrentStep((curr) => (curr === 5 ? 4 : curr))
+        } else {
+          setCurrentStep(1)
         }
       }
     }
@@ -129,7 +172,7 @@ function MainContent() {
       const sid = agreementData.sessionId || agreementData.session_id
       try {
         localStorage.setItem(STORAGE_KEYS.WORKER_SESSION_ID, sid)
-        sessionStorage.setItem('kaamclear_active_agreement', JSON.stringify(agreementData))
+        sessionStorage.setItem(STORAGE_KEYS.ACTIVE_AGREEMENT, JSON.stringify(agreementData))
       } catch {
         // ignore storage errors
       }
@@ -191,7 +234,7 @@ function MainContent() {
         }}
         onReopenAgreement={(session) => {
           // Reopen existing agreement with its actual saved data from SQLite and navigate to Active Work Agreement screen
-          setAgreementData({
+          const reloadedData = {
             ...session,
             sessionId: session.session_id,
             session_id: session.session_id,
@@ -221,7 +264,13 @@ function MainContent() {
             latest_response: session.latest_response,
             shareableUrl: session.shareable_url,
             shareable_url: session.shareable_url,
-          })
+          }
+          setAgreementData(reloadedData)
+          try {
+            sessionStorage.setItem(STORAGE_KEYS.ACTIVE_AGREEMENT, JSON.stringify(reloadedData))
+          } catch {
+            // ignore
+          }
           navigateToStep(5)
         }}
         onBack={() => navigateToStep(2)}
@@ -276,8 +325,13 @@ function MainContent() {
           onBack={() => navigateToStep(3)} // Back navigates back to Contractor Dashboard
           onShareWithWorker={(data, navigateToNext = true) => {
             setAgreementData(data)
+            try {
+              sessionStorage.setItem(STORAGE_KEYS.ACTIVE_AGREEMENT, JSON.stringify(data))
+            } catch {
+              // ignore
+            }
             if (navigateToNext) {
-              navigateToStep(5) // Navigate to Active Work Agreement view
+              navigateToStep(5, true) // Replace Step 6 with Step 5 so Step 6 is not in the history stack!
             }
           }}
           initialAgreement={agreementData}
