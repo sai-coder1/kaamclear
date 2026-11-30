@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import {
   ArrowLeft,
   Volume2,
@@ -61,15 +61,34 @@ export function WorkerInterface({
 
   // 4 Worker Sub-steps matching design reference:
   // 1 = Welcome & Language, 2 = Agreement Terms Review, 3 = Listen to Agreement, 4 = Worker Response (Got it!)
-  const [workerStep, setWorkerStep] = useState(() => {
+  const [workerStep, setWorkerStepState] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search)
       const ws = parseInt(params.get('workerStep'), 10)
-      return ws >= 1 && ws <= 4 ? ws : 1
+      if (ws >= 1 && ws <= 4) return ws
+      const sid = params.get('session') || params.get('sessionId') || agreement?.sessionId || agreement?.session_id
+      if (sid) {
+        const saved = sessionStorage.getItem(`kaamclear_worker_step_${sid}`)
+        const parsed = parseInt(saved, 10)
+        if (parsed >= 1 && parsed <= 4) return parsed
+      }
     } catch {
-      return 1
+      // ignore
     }
+    return 1
   })
+
+  const setWorkerStep = useCallback((step) => {
+    setWorkerStepState(step)
+    try {
+      const sid = sessionId || agreement?.sessionId || agreement?.session_id
+      if (sid) {
+        sessionStorage.setItem(`kaamclear_worker_step_${sid}`, step.toString())
+      }
+    } catch {
+      // ignore
+    }
+  }, [sessionId, agreement])
 
   // Audio Playback State for Screen 3
   const [isPlaying, setIsPlaying] = useState(false)
@@ -119,6 +138,7 @@ export function WorkerInterface({
             setTermsUpdatedNotice(`The contractor updated the agreement terms to Version ${data.agreement_version}. Please review the updated conditions below.`)
             setResponseSubmitted(false)
             setSelectedResponse(null)
+            setWorkerStep(2)
           }
           return data
         })
@@ -146,7 +166,7 @@ export function WorkerInterface({
       isMounted = false
       clearInterval(interval)
     }
-  }, [sessionId, participantLanguages?.worker, setParticipantLanguage])
+  }, [sessionId, participantLanguages?.worker, setParticipantLanguage, setWorkerStep])
 
   // Ensure worker language preference is synchronized
   const workerLang = participantLanguages?.worker || activeLanguage || 'hi'
@@ -902,6 +922,25 @@ export function WorkerInterface({
                 </div>
               )}
 
+              {/* Compact Agreement Terms Summary on Screen 4 */}
+              <div className="bg-white p-3 rounded-2xl border border-[#ECE5DB] flex items-center justify-between gap-2 text-xs text-[#2A2420] shadow-2xs">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-[#FAF5EE] text-[#7A3E2C] font-bold text-[11px] border border-[#EADBCC]">
+                    v{agreementVersion}
+                  </span>
+                  <span className="font-bold text-xs sm:text-sm text-[#1E1916]">
+                    ₹{dailyWage} / day • {workingHours} hrs
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWorkerStep(2)}
+                  className="text-xs text-[#E75D2E] font-semibold hover:underline cursor-pointer"
+                >
+                  Review Terms
+                </button>
+              </div>
+
               {/* Sub-heading */}
               <div>
                 <p className="text-xs font-semibold text-[#8C8379] uppercase tracking-wider">
@@ -1033,7 +1072,11 @@ export function WorkerInterface({
                           {isRecordingQuestion ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                         </button>
                         <span className="text-[11px] font-medium text-[#475569]">
-                          {isRecordingQuestion ? `Recording (${questionSeconds}s)... Tap to stop` : 'Or tap mic to record audio'}
+                          {isRecordingQuestion
+                            ? `Recording (${questionSeconds}s)... Tap to stop`
+                            : questionRecorded
+                            ? 'Voice note recorded! Tap mic to re-record'
+                            : 'Or tap mic to record audio'}
                         </span>
                       </div>
                     </div>

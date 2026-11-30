@@ -435,6 +435,7 @@ class SessionResponse(BaseModel):
     is_overtime_unresolved: bool
     is_mutually_confirmed: bool
     latest_response: Optional[WorkerResponseItem] = None
+    responses: List[WorkerResponseItem] = Field(default_factory=list)
     created_at: str
     updated_at: str
 
@@ -675,7 +676,8 @@ def format_session_data(session: dict, request: Request) -> SessionResponse:
         effective_transcript = stored_transcript
 
     stored_responses = get_session_responses(session_id)
-    latest_resp_item = WorkerResponseItem(**stored_responses[0]) if stored_responses else None
+    resp_items = [WorkerResponseItem(**r) for r in stored_responses]
+    latest_resp_item = resp_items[0] if resp_items else None
 
     return SessionResponse(
         session_id=session_id,
@@ -696,6 +698,7 @@ def format_session_data(session: dict, request: Request) -> SessionResponse:
         is_overtime_unresolved=is_overtime_unresolved,
         is_mutually_confirmed=is_mutually_confirmed,
         latest_response=latest_resp_item,
+        responses=resp_items,
         created_at=session.get("created_at"),
         updated_at=session.get("updated_at"),
     )

@@ -27,6 +27,11 @@ function MainContent() {
         return 4
       }
 
+      // If history state records an active step (e.g. page reload on Step 5)
+      if (typeof window.history.state?.step === 'number' && window.history.state.step >= 1 && window.history.state.step <= 6) {
+        return window.history.state.step
+      }
+
       const explicitStep = parseInt(params.get('step'), 10)
       if (explicitStep >= 1 && explicitStep <= 6) return explicitStep
 
@@ -52,21 +57,79 @@ function MainContent() {
   }) // 1 = Language, 2 = Role, 3 = Contractor Dashboard, 4 = Worker Interface, 5 = Active Session, 6 = Contractor Agreement Create/Edit
 
   // State to pass extracted & corrected agreement terms to worker interface & shared session
-  const [agreementData, setAgreementData] = useState({
-    dailyWage: 700,
-    workingHours: 8,
-    overtime: 100,
-    overtimeUnit: 'unconfirmed', // Default to unconfirmed overtime to ensure clarification workflow is testable
-    paymentSchedule: 'Every Saturday',
-    scopeOfWork: 'Masonry & Plastering',
+  const [agreementData, setAgreementData] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('kaamclear_active_agreement')
+      if (saved) return JSON.parse(saved)
+    } catch {
+      // ignore
+    }
+    return {
+      dailyWage: 700,
+      workingHours: 8,
+      overtime: 100,
+      overtimeUnit: 'unconfirmed', // Default to unconfirmed overtime to ensure clarification workflow is testable
+      paymentSchedule: 'Every Saturday',
+      scopeOfWork: 'Masonry & Plastering',
+    }
   })
 
-  // Keep worker session ID stored in localStorage when navigating as worker
+  // Synchronized step navigation with browser history support (Requirement 7)
+  const navigateToStep = (newStep, replace = false) => {
+    setCurrentStep((prevStep) => {
+      if (prevStep === newStep) return prevStep
+      try {
+        if (replace) {
+          window.history.replaceState({ step: newStep }, '')
+        } else {
+          window.history.pushState({ step: newStep }, '')
+        }
+      } catch {
+        // Safe fallback for restricted or non-browser environments
+      }
+      return newStep
+    })
+  }
+
+  // Handle browser back and forward button navigation (Requirement 7)
+  useEffect(() => {
+    try {
+      if (!window.history.state || typeof window.history.state.step !== 'number') {
+        window.history.replaceState({ step: currentStep }, '')
+      }
+    } catch {
+      // ignore
+    }
+
+    const handlePopState = (event) => {
+      const targetStep = event.state?.step
+      if (typeof targetStep === 'number' && targetStep >= 1 && targetStep <= 6) {
+        setCurrentStep(targetStep)
+      } else {
+        // Sensible fallback when no state is recorded on back navigation
+        const savedRole = localStorage.getItem(STORAGE_KEYS.USER_ROLE)
+        if (savedRole === 'contractor') {
+          // If contractor is on active session (5) or create screen (6), return to dashboard (3)
+          setCurrentStep((curr) => (curr === 5 || curr === 6 ? 3 : curr))
+        } else if (savedRole === 'worker') {
+          setCurrentStep((curr) => (curr === 5 ? 4 : curr))
+        }
+      }
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [currentStep])
+
+  // Keep worker session ID stored in localStorage and active agreement in sessionStorage
   useEffect(() => {
     if (agreementData?.sessionId || agreementData?.session_id) {
       const sid = agreementData.sessionId || agreementData.session_id
       try {
         localStorage.setItem(STORAGE_KEYS.WORKER_SESSION_ID, sid)
+        sessionStorage.setItem('kaamclear_active_agreement', JSON.stringify(agreementData))
       } catch {
         // ignore storage errors
       }
@@ -85,10 +148,10 @@ function MainContent() {
         {/* Right Side: Clean, warm off-white onboarding card container */}
         <div className="w-full h-full min-h-0 bg-[#F8F4E9] overflow-y-auto flex flex-col">
           {currentStep === 1 ? (
-            <LanguageStep onContinue={() => setCurrentStep(2)} />
+            <LanguageStep onContinue={() => navigateToStep(2)} />
           ) : (
             <RoleStep
-              onBack={() => setCurrentStep(1)}
+              onBack={() => navigateToStep(1)}
               onContinue={(role) => {
                 try {
                   localStorage.setItem(STORAGE_KEYS.USER_ROLE, role)
@@ -96,9 +159,9 @@ function MainContent() {
                   // ignore
                 }
                 if (role === 'contractor') {
-                  setCurrentStep(3) // Route contractor directly to Contractor Dashboard (Requirement 1)
+                  navigateToStep(3) // Route contractor directly to Contractor Dashboard (Requirement 1)
                 } else {
-                  setCurrentStep(4) // Route worker directly to Worker Interface
+                  navigateToStep(4) // Route worker directly to Worker Interface
                 }
               }}
             />
@@ -124,10 +187,10 @@ function MainContent() {
             sessionId: null,
             session_id: null,
           })
-          setCurrentStep(6)
+          navigateToStep(6)
         }}
         onReopenAgreement={(session) => {
-          // Reopen existing agreement with its actual saved data from SQLite (Requirement 1 & 3)
+          // Reopen existing agreement with its actual saved data from SQLite and navigate to Active Work Agreement screen
           setAgreementData({
             ...session,
             sessionId: session.session_id,
@@ -159,9 +222,9 @@ function MainContent() {
             shareableUrl: session.shareable_url,
             shareable_url: session.shareable_url,
           })
-          setCurrentStep(6)
+          navigateToStep(5)
         }}
-        onBack={() => setCurrentStep(2)}
+        onBack={() => navigateToStep(2)}
       />
     )
   }
@@ -171,17 +234,28 @@ function MainContent() {
     return (
       <WorkerInterface
         agreement={agreementData}
-        onBack={() => setCurrentStep(2)}
-        onProceedToSession={() => setCurrentStep(5)}
+        onBack={() => {
+          const savedRole = localStorage.getItem(STORAGE_KEYS.USER_ROLE)
+          if (savedRole === 'contractor') {
+            navigateToStep(5)
+          } else {
+            navigateToStep(2)
+          }
+        }}
+        onProceedToSession={() => navigateToStep(5)}
       />
     )
   }
 
-  // Step 5: Active Shared Agreement Session demonstrating dual-language architecture
+  // Step 5: Active Work Agreement screen (Dual-language consensus & live terms)
   if (currentStep === 5) {
     return (
       <AgreementSessionPreview
-        onRestartOnboarding={() => setCurrentStep(1)}
+        key={agreementData?.session_id || 'preview'}
+        onRestartOnboarding={() => navigateToStep(1)}
+        onBackToAgreements={() => navigateToStep(3)}
+        onEditAgreement={() => navigateToStep(6)}
+        onOpenWorkerReview={() => navigateToStep(4)}
         agreement={agreementData}
       />
     )
@@ -198,11 +272,12 @@ function MainContent() {
       {/* Right Side: Contractor Agreement Voice Creation & Review Workspace */}
       <div className="w-full h-full min-h-0 bg-[#F8F4E9] overflow-y-auto flex flex-col">
         <ContractorAgreementCreation
-          onBack={() => setCurrentStep(3)} // Back navigates back to Contractor Dashboard
+          key={agreementData?.session_id || 'create'}
+          onBack={() => navigateToStep(3)} // Back navigates back to Contractor Dashboard
           onShareWithWorker={(data, navigateToNext = true) => {
             setAgreementData(data)
             if (navigateToNext) {
-              setCurrentStep(4)
+              navigateToStep(5) // Navigate to Active Work Agreement view
             }
           }}
           initialAgreement={agreementData}

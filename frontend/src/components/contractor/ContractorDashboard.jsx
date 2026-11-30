@@ -16,6 +16,7 @@ import {
   Briefcase,
   Check,
   Loader2,
+  MessageSquare,
 } from 'lucide-react'
 import { LanguageSwitcher } from '../common/LanguageSwitcher'
 import { useLanguage } from '../../context/useLanguage'
@@ -54,7 +55,7 @@ export function ContractorDashboard({ onCreateNew, onReopenAgreement, onBack }) 
 
   useEffect(() => {
     let ignore = false
-    const fetchInitial = async () => {
+    const fetchAgreements = async (isInitial = false) => {
       try {
         const API_BASE = getApiBaseUrl()
         const res = await fetch(`${API_BASE}/api/sessions`)
@@ -62,10 +63,10 @@ export function ContractorDashboard({ onCreateNew, onReopenAgreement, onBack }) 
         const data = await res.json()
         if (!ignore) {
           setAgreements(Array.isArray(data) ? data : [])
-          setIsLoading(false)
+          if (isInitial) setIsLoading(false)
         }
       } catch (err) {
-        if (!ignore) {
+        if (!ignore && isInitial) {
           console.error('Initial fetch error:', err)
           setError(
             t('contractorDashboard.loadError') ||
@@ -75,9 +76,15 @@ export function ContractorDashboard({ onCreateNew, onReopenAgreement, onBack }) 
         }
       }
     }
-    fetchInitial()
+
+    fetchAgreements(true)
+    const interval = setInterval(() => {
+      fetchAgreements(false)
+    }, 4000)
+
     return () => {
       ignore = true
+      clearInterval(interval)
     }
   }, [t])
 
@@ -140,11 +147,25 @@ export function ContractorDashboard({ onCreateNew, onReopenAgreement, onBack }) 
       )
     }
 
-    if (status === 'question') {
+    const hasPendingQuestion =
+      status === 'question_received' ||
+      status === 'question' ||
+      (session.latest_response?.response_type === 'question' && !session.latest_response?.contractor_reply)
+
+    if (hasPendingQuestion) {
       return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#DBEAFE] text-[#1E40AF] border border-[#BFDBFE]">
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]">
           <HelpCircle className="w-3.5 h-3.5 text-[#2563EB]" />
-          <span>{t('contractorDashboard.statusQuestion') || 'Worker Asked Question'}</span>
+          <span>{t('contractorDashboard.statusQuestionPending') || 'Worker Asked Question (Pending)'}</span>
+        </span>
+      )
+    }
+
+    if (status === 'contractor_replied') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">
+          <Clock className="w-3.5 h-3.5 text-[#7C3AED]" />
+          <span>{t('contractorDashboard.statusContractorReplied') || 'Contractor Replied'}</span>
         </span>
       )
     }
@@ -167,7 +188,14 @@ export function ContractorDashboard({ onCreateNew, onReopenAgreement, onBack }) 
   }
 
   const confirmedCount = agreements.filter((a) => a.is_mutually_confirmed || a.status === 'understood').length
-  const pendingCount = agreements.filter((a) => a.status === 'awaiting_worker_response').length
+  const pendingCount = agreements.filter(
+    (a) =>
+      a.status === 'awaiting_worker_response' ||
+      a.status === 'question_received' ||
+      a.status === 'question' ||
+      a.status === 'contractor_replied' ||
+      a.status === 'changes_requested'
+  ).length
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1E1916]">
@@ -409,8 +437,31 @@ export function ContractorDashboard({ onCreateNew, onReopenAgreement, onBack }) 
                   {/* Worker question/note preview if present */}
                   {session.latest_response?.message && (
                     <div className="p-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E40AF] my-2">
-                      <span className="font-bold block text-[10px] uppercase">Latest Worker Note:</span>
-                      <p className="italic mt-0.5">&ldquo;{session.latest_response.message}&rdquo;</p>
+                      <div className="flex items-center justify-between font-bold text-[10px] uppercase tracking-wider mb-1">
+                        <span className="flex items-center gap-1">
+                          <MessageSquare className="w-3 h-3 text-[#2563EB]" />
+                          {session.latest_response.response_type === 'question'
+                            ? (session.latest_response.contractor_reply ? 'Question Answered' : 'Worker Question (Needs Reply)')
+                            : 'Worker Note'}
+                        </span>
+                        {!session.latest_response.contractor_reply && session.latest_response.response_type === 'question' && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8] font-bold text-[9px]">
+                            ACTION NEEDED
+                          </span>
+                        )}
+                      </div>
+                      <p className="italic text-[#1E3A8A]">&ldquo;{session.latest_response.message}&rdquo;</p>
+                      {session.latest_response.translated_text && session.latest_response.translated_text !== session.latest_response.message && (
+                        <p className="text-[11px] text-[#3B82F6] mt-0.5">
+                          {session.latest_response.translated_text}
+                        </p>
+                      )}
+                      {session.latest_response.contractor_reply && (
+                        <div className="mt-2 pt-2 border-t border-[#BFDBFE]/60 text-[11px] text-[#4338CA]">
+                          <span className="font-semibold block text-[10px] uppercase text-[#4F46E5]">Your Reply:</span>
+                          <p className="italic text-[#3730A3]">&ldquo;{session.latest_response.contractor_reply}&rdquo;</p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

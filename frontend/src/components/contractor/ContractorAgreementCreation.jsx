@@ -667,7 +667,7 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium text-[#6B635B] hover:text-[#1F1A17] hover:bg-[#F2ECE3] transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{activeSession ? (t('contractorDashboard.title') || 'My Agreements') : t('common.back')}</span>
+          <span>{activeSession ? (t('contractorDashboard.backToAgreements') || t('contractorDashboard.title') || 'Back to Agreements') : t('common.back')}</span>
         </button>
 
         <div className="flex items-center gap-2">

@@ -444,3 +444,88 @@ def test_worker_response_alias_normalization():
     session_res2 = client.get(f"/api/sessions/{session_id}")
     assert session_res2.json()["status"] == "changes_requested"
 
+
+def test_question_clarification_workflow():
+    """Test full clarification workflow: question submission -> contractor reply -> term update -> mutual confirmation."""
+    # 1. Contractor creates agreement
+    create_res = client.post("/api/sessions", json={
+        "dailyWage": 700,
+        "workingHours": 8,
+        "overtime": 100,
+        "overtimeUnit": "hourly",
+        "scopeOfWork": "Masonry",
+    })
+    assert create_res.status_code == 201
+    session_id = create_res.json()["session_id"]
+    assert create_res.json()["status"] == "awaiting_worker_response"
+    assert create_res.json()["agreement_version"] == 1
+
+    # 2. Worker asks a question
+    q_res = client.post(f"/api/sessions/{session_id}/responses", json={
+        "responseType": "question",
+        "message": "Is water and lunch provided on site?",
+    })
+    assert q_res.status_code == 201
+    q_data = q_res.json()
+    assert q_data["response_type"] == "question"
+    assert q_data["message"] == "Is water and lunch provided on site?"
+    question_id = q_data["id"]
+
+    # Session status must be question_received
+    s1 = client.get(f"/api/sessions/{session_id}").json()
+    assert s1["status"] == "question_received"
+    assert len(s1["responses"]) == 1
+    assert s1["latest_response"]["id"] == question_id
+
+    # 3. Contractor responds to the question
+    reply_res = client.post(f"/api/sessions/{session_id}/replies", json={
+        "message": "Yes, clean drinking water and afternoon lunch are provided free.",
+        "responseId": question_id,
+    })
+    assert reply_res.status_code == 200
+    reply_data = reply_res.json()
+    assert reply_data["id"] == question_id
+    assert "clean drinking water" in reply_data["contractor_reply"]
+    assert reply_data["contractor_reply_at"] is not None
+
+    # Check updated session status and responses list
+    s2 = client.get(f"/api/sessions/{session_id}").json()
+    assert s2["status"] == "contractor_replied"
+    assert s2["latest_response"]["contractor_reply"] is not None
+    assert "clean drinking water" in s2["latest_response"]["contractor_reply"]
+    assert s2["agreement_version"] == 1
+
+    # 4. Contractor proposes a term change (e.g. daily wage updated from 700 to 750)
+    update_res = client.put(f"/api/sessions/{session_id}", json={
+        "dailyWage": 750,
+        "workingHours": 8,
+        "overtime": 100,
+        "overtimeUnit": "hourly",
+        "scopeOfWork": "Masonry",
+    })
+    assert update_res.status_code == 200
+    s3 = update_res.json()
+    assert s3["agreement_version"] == 2
+    assert s3["daily_wage"] == 750
+    assert s3["status"] == "awaiting_worker_response"
+    assert s3["is_mutually_confirmed"] is False
+
+    # Responses from version 1 are preserved as conversation history but marked stale
+    assert len(s3["responses"]) == 1
+    assert s3["responses"][0]["is_stale"] is True
+
+    # 5. Worker confirms revised terms (version 2)
+    confirm_res = client.post(f"/api/sessions/{session_id}/responses", json={
+        "responseType": "understood",
+        "agreementVersion": 2,
+        "message": "Agreed to revised wage of ₹750/day.",
+    })
+    assert confirm_res.status_code == 201
+
+    # 6. Final session state shows mutual confirmation
+    s4 = client.get(f"/api/sessions/{session_id}").json()
+    assert s4["status"] == "understood"
+    assert s4["is_mutually_confirmed"] is True
+    assert s4["agreement_version"] == 2
+    assert len(s4["responses"]) == 2
+

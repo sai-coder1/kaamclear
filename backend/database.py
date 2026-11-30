@@ -372,6 +372,13 @@ def add_contractor_reply(
                 WHERE id = ?
             """, (reply_text, translated_text, audio_base64, now, target_id))
 
+        # Update session status and timestamp so polling clients observe the update
+        cursor.execute("""
+            UPDATE sessions
+            SET status = 'contractor_replied', updated_at = ?
+            WHERE session_id = ?
+        """, (now, session_id))
+
         conn.commit()
 
         cursor.execute("SELECT * FROM session_responses WHERE id = ?", (target_id,))
