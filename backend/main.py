@@ -447,6 +447,7 @@ class WorkerResponseCreateRequest(BaseModel):
     selected_terms: List[str] = Field(default_factory=list, alias="selectedTerms", description="Renegotiation terms")
     audio_base64: Optional[str] = Field(None, alias="audioBase64", description="Base64 voice question audio")
     agreement_version: Optional[int] = Field(None, alias="agreementVersion", description="Agreement version being responded to")
+    worker_language: Optional[str] = Field(None, alias="workerLanguage", description="Worker language code ('hi', 'te', 'en' or BCP-47)")
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
@@ -468,6 +469,8 @@ class WorkerResponseCreateRequest(BaseModel):
 class ContractorReplyRequest(BaseModel):
     message: str = Field(..., min_length=1, description="Contractor reply text")
     response_id: Optional[int] = Field(None, alias="responseId", description="Specific worker response ID")
+    target_language: Optional[str] = Field(None, alias="targetLanguage", description="Worker target language ('hi', 'te', 'en' or BCP-47)")
+    contractor_language: Optional[str] = Field(None, alias="contractorLanguage", description="Contractor source language ('te', 'hi', 'en' or BCP-47)")
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
@@ -513,6 +516,25 @@ def normalize_language_code(code: str) -> str:
     if code_lower in ("en", "en-in"):
         return "en-IN"
     return "hi-IN"
+
+
+def detect_script_language(text: Optional[str]) -> Optional[str]:
+    """
+    Detects whether text is in Devanagari (Hindi), Telugu, or Latin (English) script.
+    Returns 'hi', 'te', 'en', or None.
+    """
+    if not text:
+        return None
+    # Devanagari range: U+0900 to U+097F
+    if any("\u0900" <= ch <= "\u097f" for ch in text):
+        return "hi"
+    # Telugu range: U+0C00 to U+0C7F
+    if any("\u0c00" <= ch <= "\u0c7f" for ch in text):
+        return "te"
+    # Latin characters (English)
+    if any(("a" <= ch <= "z") or ("A" <= ch <= "Z") for ch in text):
+        return "en"
+    return None
 
 
 def construct_canonical_agreement_sentence(session: dict) -> str:
@@ -790,9 +812,22 @@ async def api_add_worker_response(session_id: str, payload: WorkerResponseCreate
         )
     data = payload.model_dump(by_alias=False)
 
+    # Sync worker language if explicitly provided or detected from message
+    explicit_worker_lang = (payload.worker_language or "").strip().lower()[:2]
+    detected_lang = detect_script_language(payload.message)
+    target_worker_lang = (
+        explicit_worker_lang
+        if explicit_worker_lang in ("hi", "te", "en")
+        else (detected_lang if detected_lang in ("hi", "te", "en") else None)
+    )
+    if target_worker_lang and target_worker_lang != existing.get("worker_language"):
+        updated_sess = update_session(session_id, {"worker_language": target_worker_lang})
+        if updated_sess:
+            existing = updated_sess
+
     # Translate worker message to contractor language if not already translated
     if data.get("message") and not data.get("translated_message"):
-        src_lang = existing.get("worker_language", "hi")
+        src_lang = target_worker_lang or existing.get("worker_language", "hi")
         tgt_lang = existing.get("contractor_language", "te")
         src_bcp = normalize_language_code(src_lang)
         tgt_bcp = normalize_language_code(tgt_lang)
@@ -837,15 +872,63 @@ async def api_add_contractor_reply(session_id: str, payload: ContractorReplyRequ
             detail=f"Agreement session '{session_id}' not found.",
         )
 
-    contractor_lang = session.get("contractor_language", "te")
-    worker_lang = session.get("worker_language", "hi")
+    # 1. Determine worker target language
+    worker_lang = None
+    if payload.target_language:
+        w_norm = payload.target_language.lower().strip()[:2]
+        if w_norm in ("hi", "te", "en"):
+            worker_lang = w_norm
+
+    if not worker_lang:
+        # Check the worker response being replied to for language cues
+        all_resps = get_session_responses(session_id)
+        target_resp = None
+        if payload.response_id:
+            target_resp = next((r for r in all_resps if r.get("id") == payload.response_id), None)
+        elif all_resps:
+            target_resp = all_resps[0]
+
+        if target_resp:
+            detected_q = detect_script_language(target_resp.get("message"))
+            if detected_q:
+                worker_lang = detected_q
+
+    if not worker_lang:
+        worker_lang = (session.get("worker_language") or "hi").lower().strip()[:2]
+
+    if worker_lang not in ("hi", "te", "en"):
+        worker_lang = "hi"
+
+    # Sync worker language in session if it differed
+    if worker_lang != session.get("worker_language"):
+        updated_sess = update_session(session_id, {"worker_language": worker_lang})
+        if updated_sess:
+            session = updated_sess
+
+    # 2. Determine contractor source language
+    contractor_lang = None
+    if payload.contractor_language:
+        c_norm = payload.contractor_language.lower().strip()[:2]
+        if c_norm in ("te", "hi", "en"):
+            contractor_lang = c_norm
+
+    if not contractor_lang:
+        detected_c = detect_script_language(payload.message)
+        if detected_c:
+            contractor_lang = detected_c
+        else:
+            contractor_lang = (session.get("contractor_language") or "te").lower().strip()[:2]
+
+    if contractor_lang not in ("te", "hi", "en"):
+        contractor_lang = "te"
+
     src_bcp = normalize_language_code(contractor_lang)
     tgt_bcp = normalize_language_code(worker_lang)
 
     api_key = get_sarvam_api_key()
     client = SarvamAI(api_subscription_key=api_key)
 
-    # 1. Translate reply to worker language if different
+    # 3. Translate reply to worker language if different
     translated_reply = payload.message
     if src_bcp != tgt_bcp:
         try:
@@ -864,7 +947,7 @@ async def api_add_contractor_reply(session_id: str, payload: ContractorReplyRequ
             logger.warning("Translation of contractor reply failed: %s", e)
             translated_reply = payload.message
 
-    # 2. Synthesize TTS speech in worker language
+    # 4. Synthesize TTS speech in worker language
     audio_base64 = None
     try:
         speaker = LANGUAGE_SPEAKERS.get(tgt_bcp, "aparna_hi_customer")
@@ -1030,6 +1113,13 @@ async def api_narrate_session(session_id: str, payload: SessionNarrateRequest):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Agreement session '{session_id}' not found.",
         )
+
+    # Sync worker language in session if specified
+    target_short = (payload.target_language or "").strip().lower()[:2]
+    if target_short in ("hi", "te", "en") and target_short != session.get("worker_language"):
+        updated_sess = update_session(session_id, {"worker_language": target_short})
+        if updated_sess:
+            session = updated_sess
 
     api_key = get_sarvam_api_key()
     target_bcp47 = normalize_language_code(payload.target_language)

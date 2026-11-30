@@ -205,6 +205,8 @@ export function AgreementSessionPreview({
         body: JSON.stringify({
           message: contractorReplyText.trim(),
           responseId: targetResponseId || null,
+          targetLanguage: sessionData.worker_language || workerLang || 'hi',
+          contractorLanguage: sessionData.contractor_language || contractorLang || 'te',
         }),
       })
 
@@ -936,7 +938,7 @@ export function AgreementSessionPreview({
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-[#787068] mt-1">
-                Extracted transparently via voice consensus and recorded in backend SQLite.
+                Extracted transparently via voice consensus and recorded securely.
               </p>
             </div>
 

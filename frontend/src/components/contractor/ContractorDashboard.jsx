@@ -323,7 +323,7 @@ export function ContractorDashboard({ onCreateNew, onReopenAgreement, onBack }) 
           <div className="py-20 flex flex-col items-center justify-center text-center">
             <Loader2 className="w-8 h-8 text-[#E75D2E] animate-spin mb-3" />
             <p className="text-xs sm:text-sm text-[#736B63] font-medium">
-              {t('contractorDashboard.loadingAgreements') || 'Loading agreements from SQLite...'}
+              {t('contractorDashboard.loadingAgreements') || 'Loading saved agreements...'}
             </p>
           </div>
         )}

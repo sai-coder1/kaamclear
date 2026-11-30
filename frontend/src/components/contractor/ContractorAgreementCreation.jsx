@@ -556,6 +556,8 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
         body: JSON.stringify({
           message: contractorReplyText.trim(),
           responseId: latestResponse?.id || null,
+          targetLanguage: activeSession?.worker_language || workerLang || 'hi',
+          contractorLanguage: activeSession?.contractor_language || contractorLang || 'te',
         }),
       })
       if (!res.ok) {
@@ -1259,7 +1261,7 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-[#1E1916]">Shared Agreement Session Active</h3>
-                  <p className="text-[11px] text-[#786E64]">Syncing live via SQLite backend</p>
+                  <p className="text-[11px] text-[#786E64]">Live updates active</p>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">

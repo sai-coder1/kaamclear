@@ -529,3 +529,108 @@ def test_question_clarification_workflow():
     assert s4["agreement_version"] == 2
     assert len(s4["responses"]) == 2
 
+
+def test_contractor_reply_translated_to_hindi_when_worker_selects_hindi():
+    """Verify contractor's Telugu reply translates to Hindi when worker language is Hindi."""
+    session_res = client.post("/api/sessions", json={
+        "dailyWage": 800,
+        "workingHours": 8,
+        "overtime": 100,
+        "overtimeUnit": "hourly",
+        "contractorLanguage": "te",
+        "workerLanguage": "hi",
+    })
+    assert session_res.status_code == 201
+    sid = session_res.json()["session_id"]
+
+    # Worker submits question in Hindi
+    q_res = client.post(f"/api/sessions/{sid}/responses", json={
+        "responseType": "question",
+        "message": "क्या 8 घंटे के बाद ओवरटाइम मिलेगा?",
+        "workerLanguage": "hi",
+    })
+    assert q_res.status_code == 201
+    qid = q_res.json()["id"]
+
+    # Contractor replies in Telugu
+    reply_res = client.post(f"/api/sessions/{sid}/replies", json={
+        "message": "అవును, 8 గంటల తర్వాత ప్రతి గంటకు 100 రూపాయలు ఇస్తాను",
+        "responseId": qid,
+        "targetLanguage": "hi",
+        "contractorLanguage": "te",
+    })
+    assert reply_res.status_code == 200
+    r_data = reply_res.json()
+
+    # Original text is preserved in contractor_reply
+    assert "అవును" in r_data["contractor_reply"]
+    # Translated text is in Hindi (contains Devanagari characters \u0900-\u097F)
+    assert r_data["contractor_reply_translated"] is not None
+    has_devanagari = any("\u0900" <= ch <= "\u097f" for ch in r_data["contractor_reply_translated"])
+    assert has_devanagari, f"Expected Hindi translation, got: {r_data['contractor_reply_translated']}"
+    # Audio is synthesized
+    assert r_data["contractor_reply_audio_base64"] is not None
+
+
+def test_contractor_reply_in_telugu_when_worker_selects_telugu():
+    """Verify contractor's Telugu reply stays in Telugu when worker language is Telugu."""
+    session_res = client.post("/api/sessions", json={
+        "dailyWage": 800,
+        "workingHours": 8,
+        "contractorLanguage": "te",
+        "workerLanguage": "te",
+    })
+    assert session_res.status_code == 201
+    sid = session_res.json()["session_id"]
+
+    q_res = client.post(f"/api/sessions/{sid}/responses", json={
+        "responseType": "question",
+        "message": "ఓవర్‌టైమ్ గురించి వివరాలు ఏమిటి?",
+        "workerLanguage": "te",
+    })
+    assert q_res.status_code == 201
+    qid = q_res.json()["id"]
+
+    reply_res = client.post(f"/api/sessions/{sid}/replies", json={
+        "message": "గంటకు 100 రూపాయలు అదనంగా చెల్లిస్తాము",
+        "responseId": qid,
+        "targetLanguage": "te",
+        "contractorLanguage": "te",
+    })
+    assert reply_res.status_code == 200
+    r_data = reply_res.json()
+    assert "చెల్లిస్తాము" in r_data["contractor_reply"]
+    assert "చెల్లిస్తాము" in r_data["contractor_reply_translated"]
+
+
+def test_contractor_reply_translated_to_english_when_worker_selects_english():
+    """Verify contractor's Telugu reply translates to English when worker language is English."""
+    session_res = client.post("/api/sessions", json={
+        "dailyWage": 800,
+        "workingHours": 8,
+        "contractorLanguage": "te",
+        "workerLanguage": "en",
+    })
+    assert session_res.status_code == 201
+    sid = session_res.json()["session_id"]
+
+    q_res = client.post(f"/api/sessions/{sid}/responses", json={
+        "responseType": "question",
+        "message": "Is afternoon lunch provided?",
+        "workerLanguage": "en",
+    })
+    assert q_res.status_code == 201
+    qid = q_res.json()["id"]
+
+    reply_res = client.post(f"/api/sessions/{sid}/replies", json={
+        "message": "అవును, మధ్యాహ్నం భోజనం ఉచితంగా ఇస్తాము",
+        "responseId": qid,
+        "targetLanguage": "en",
+        "contractorLanguage": "te",
+    })
+    assert reply_res.status_code == 200
+    r_data = reply_res.json()
+    assert "అవును" in r_data["contractor_reply"]
+    # Translated text is in English (contains latin letters)
+    assert any("a" <= ch.lower() <= "z" for ch in r_data["contractor_reply_translated"])
+

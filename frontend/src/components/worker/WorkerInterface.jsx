@@ -125,9 +125,9 @@ export function WorkerInterface({
         const res = await fetch(`${API_BASE}/api/sessions/${sessionId}`)
         if (!res.ok) {
           if (res.status === 404) {
-            throw new Error(`Agreement session #${sessionId} was not found. Please verify the link with your contractor.`)
+            throw new Error('Agreement not found. Please verify the link with your contractor.')
           }
-          throw new Error(`Failed to load session (HTTP ${res.status}).`)
+          throw new Error('Unable to load work agreement. Please try again.')
         }
         const data = await res.json()
         if (!isMounted) return
@@ -178,6 +178,14 @@ export function WorkerInterface({
   const handleSelectLanguage = (langCode) => {
     setActiveLanguage(langCode)
     setParticipantLanguage('worker', langCode)
+    if (sessionId) {
+      const API_BASE = getApiBaseUrl()
+      fetch(`${API_BASE}/api/sessions/${sessionId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workerLanguage: langCode }),
+      }).catch((err) => console.warn('Failed to sync worker language to session:', err))
+    }
   }
 
   // Current terms values: populate directly from backend data when available
@@ -353,6 +361,7 @@ export function WorkerInterface({
         message,
         selectedTerms: selectedTermsList,
         agreementVersion: agreementVersion,
+        workerLanguage: workerLang,
       }
 
       const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/responses`, {
@@ -440,11 +449,6 @@ export function WorkerInterface({
 
         {/* Language Switcher Dropdown */}
         <div className="flex items-center gap-2">
-          {sessionId && (
-            <span className="hidden sm:inline-block text-[11px] font-mono text-[#7A7167] bg-[#EFE8DD] px-2 py-0.5 rounded-md border border-[#DFD6CA]">
-              #{sessionId.slice(0, 8)}
-            </span>
-          )}
           <LanguageSwitcher
             currentLanguage={workerLang}
             onSelectLanguage={handleSelectLanguage}
@@ -459,7 +463,7 @@ export function WorkerInterface({
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3 animate-fadeIn">
             <Loader2 className="w-9 h-9 animate-spin text-[#E75D2E]" />
             <h3 className="text-base font-bold text-[#1E1916]">Loading Work Agreement</h3>
-            <p className="text-xs text-[#7A7167]">Connecting to KaamClear shared session #{sessionId}...</p>
+            <p className="text-xs text-[#7A7167]">Connecting to your work agreement...</p>
           </div>
         )}
 
@@ -1245,7 +1249,7 @@ export function WorkerInterface({
                     <span>Response Recorded & Saved!</span>
                   </div>
                   <p className="text-[11px] text-[#14532D]">
-                    Your choice ({selectedResponse === 'disagree' ? 'REQUEST CHANGES' : selectedResponse.toUpperCase()}) was recorded in Session #{sessionId ? sessionId.slice(0, 8) : 'active'}. The contractor can see your response.
+                    Your response ({selectedResponse === 'disagree' ? 'REQUEST CHANGES' : selectedResponse.toUpperCase()}) was recorded. The contractor can see your response.
                   </p>
                   {hasUnresolvedTerms && (
                     <div className="p-2.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-[11px]">
@@ -1273,9 +1277,9 @@ export function WorkerInterface({
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#16A34A]" />
                     <div className="text-[11px] leading-relaxed">
                       <span className="font-semibold block text-[#38312B]">
-                        Connected to Session #{sessionId.slice(0, 8)} (v{agreementVersion})
+                        Work Agreement v{agreementVersion}
                       </span>
-                      <span>Responses are synchronized with the contractor via SQLite backend.</span>
+                      <span>Your responses are shared directly with your contractor.</span>
                     </div>
                   </>
                 ) : (

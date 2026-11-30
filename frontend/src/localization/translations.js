@@ -280,7 +280,7 @@ export const translations = {
       backToAgreements: 'Back to Agreements',
       editAgreementBtn: 'Edit Agreement Terms',
       refreshBtn: 'Refresh',
-      loadingAgreements: 'Loading agreements from SQLite...',
+      loadingAgreements: 'Loading saved agreements...',
       loadError: 'Failed to load agreements. Make sure the backend server is running.',
     },
   },
