@@ -25,6 +25,7 @@ import { LanguageSwitcher } from '../common/LanguageSwitcher'
 import { useLanguage } from '../../context/useLanguage'
 import workerHeroImg from '../../assets/worker-hero.jpg'
 import { getApiBaseUrl } from '../../config/api'
+import { formatApiErrorMessage } from '../../utils/apiError'
 
 export function WorkerInterface({
   onBack,
@@ -80,6 +81,7 @@ export function WorkerInterface({
   const [selectedResponse, setSelectedResponse] = useState(null) // 'understand' | 'question' | 'disagree' | null
   const [isRecordingQuestion, setIsRecordingQuestion] = useState(false)
   const [questionSeconds, setQuestionSeconds] = useState(0)
+  const [questionRecorded, setQuestionRecorded] = useState(false)
   const questionTimerRef = useRef(null)
 
   // Renegotiation terms for "I Disagree"
@@ -194,7 +196,7 @@ export function WorkerInterface({
         })
         if (!res.ok) {
           const errData = await res.json().catch(() => null)
-          throw new Error(errData?.detail || `Voice narration failed (HTTP ${res.status})`)
+          throw new Error(formatApiErrorMessage(errData, res.status))
         }
         const data = await res.json()
         if (isMounted) {
@@ -220,8 +222,8 @@ export function WorkerInterface({
   const audioSrc = narrationData?.audio_base64
     ? `data:audio/wav;base64,${narrationData.audio_base64}`
     : currentSession?.translated_audio_base64
-    ? `data:audio/wav;base64,${currentSession.translated_audio_base64}`
-    : (currentSession?.translatedAudioUrl || null)
+      ? `data:audio/wav;base64,${currentSession.translated_audio_base64}`
+      : (currentSession?.translatedAudioUrl || null)
 
   // Safeguard: never show stale ₹700 sample text if session has a different daily wage
   const isStaleSampleText = (text) => {
@@ -233,10 +235,10 @@ export function WorkerInterface({
   const translatedText = narrationData?.translated_text
     ? narrationData.translated_text
     : (currentSession?.translated_text && !isStaleSampleText(currentSession.translated_text))
-    ? currentSession.translated_text
-    : (currentSession?.transcript && !isStaleSampleText(currentSession.transcript))
-    ? currentSession.transcript
-    : null
+      ? currentSession.translated_text
+      : (currentSession?.transcript && !isStaleSampleText(currentSession.transcript))
+        ? currentSession.transcript
+        : null
 
   // Audio control
   const togglePlayAudio = () => {
@@ -277,8 +279,10 @@ export function WorkerInterface({
     if (isRecordingQuestion) {
       clearInterval(questionTimerRef.current)
       setIsRecordingQuestion(false)
+      setQuestionRecorded(true)
     } else {
       setQuestionSeconds(0)
+      setQuestionRecorded(false)
       setIsRecordingQuestion(true)
       questionTimerRef.current = setInterval(() => {
         setQuestionSeconds((prev) => prev + 1)
@@ -309,18 +313,23 @@ export function WorkerInterface({
       const API_BASE = getApiBaseUrl()
       let message = null
       let selectedTermsList = []
+      let apiResponseType = 'understood'
 
       if (selectedResponse === 'question') {
+        apiResponseType = 'question'
         message = disagreeNotes.trim() || 'Worker asked a question via voice/chat.'
       } else if (selectedResponse === 'disagree') {
+        apiResponseType = 'request_changes'
         selectedTermsList = Object.keys(disagreeTerms).filter((k) => disagreeTerms[k])
         message = disagreeNotes.trim() || 'Worker requested changes to terms.'
-      } else if (selectedResponse === 'understand') {
+      } else {
+        // 'understand' maps to canonical backend type 'understood'
+        apiResponseType = 'understood'
         message = 'Worker reviewed and understood the terms.'
       }
 
       const payload = {
-        responseType: selectedResponse === 'disagree' ? 'request_changes' : selectedResponse,
+        responseType: apiResponseType,
         message,
         selectedTerms: selectedTermsList,
         agreementVersion: agreementVersion,
@@ -334,13 +343,14 @@ export function WorkerInterface({
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => null)
-        throw new Error(errJson?.detail || `Failed to submit response (HTTP ${res.status}).`)
+        const errorMsg = formatApiErrorMessage(errJson, res.status)
+        throw new Error(errorMsg)
       }
 
       setResponseSubmitted(true)
     } catch (err) {
       console.error('Failed to submit worker response:', err)
-      setSubmitError(err.message)
+      setSubmitError(err.message || 'Failed to submit response.')
     } finally {
       setIsSubmittingResponse(false)
     }
@@ -521,11 +531,10 @@ export function WorkerInterface({
                         key={lang.code}
                         type="button"
                         onClick={() => handleSelectLanguage(lang.code)}
-                        className={`py-3 px-2 rounded-2xl text-center transition-all cursor-pointer border ${
-                          isSelected
-                            ? 'bg-[#FFF5F0] border-[#E75D2E] text-[#E75D2E] font-bold shadow-xs ring-2 ring-[#E75D2E]/20'
-                            : 'bg-white border-[#E5DDD2] text-[#4A423A] hover:bg-[#FBF8F3]'
-                        }`}
+                        className={`py-3 px-2 rounded-2xl text-center transition-all cursor-pointer border ${isSelected
+                          ? 'bg-[#FFF5F0] border-[#E75D2E] text-[#E75D2E] font-bold shadow-xs ring-2 ring-[#E75D2E]/20'
+                          : 'bg-white border-[#E5DDD2] text-[#4A423A] hover:bg-[#FBF8F3]'
+                          }`}
                       >
                         <div className="text-base leading-tight font-medium">
                           {lang.nativeName}
@@ -729,13 +738,12 @@ export function WorkerInterface({
                   type="button"
                   onClick={togglePlayAudio}
                   disabled={!audioSrc || isNarrating}
-                  className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full flex items-center justify-center transition-all duration-300 shadow-md ${
-                    !audioSrc || isNarrating
-                      ? 'bg-[#EADED2] text-[#8C8379] cursor-not-allowed opacity-60'
-                      : isPlaying
+                  className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full flex items-center justify-center transition-all duration-300 shadow-md ${!audioSrc || isNarrating
+                    ? 'bg-[#EADED2] text-[#8C8379] cursor-not-allowed opacity-60'
+                    : isPlaying
                       ? 'bg-[#E75D2E] text-white scale-105 shadow-orange-300/50 shadow-lg'
                       : 'bg-[#E75D2E] hover:bg-[#D25023] text-white hover:scale-105 cursor-pointer'
-                  }`}
+                    }`}
                   aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
                 >
                   {isNarrating ? (
@@ -910,11 +918,10 @@ export function WorkerInterface({
                     setSelectedResponse('understand')
                     setResponseSubmitted(false)
                   }}
-                  className={`w-full p-4 rounded-2xl text-white transition-all cursor-pointer text-left flex items-center gap-3.5 shadow-sm hover:shadow-md ${
-                    selectedResponse === 'understand'
-                      ? 'bg-[#15803D] ring-3 ring-[#22C55E]/40'
-                      : 'bg-[#22C55E] hover:bg-[#16A34A]'
-                  }`}
+                  className={`w-full p-4 rounded-2xl text-white transition-all cursor-pointer text-left flex items-center gap-3.5 shadow-sm hover:shadow-md ${selectedResponse === 'understand'
+                    ? 'bg-[#15803D] ring-3 ring-[#22C55E]/40'
+                    : 'bg-[#22C55E] hover:bg-[#16A34A]'
+                    }`}
                 >
                   <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                     <Check className="w-6 h-6 stroke-[3]" />
@@ -936,11 +943,10 @@ export function WorkerInterface({
                     setSelectedResponse('question')
                     setResponseSubmitted(false)
                   }}
-                  className={`w-full p-4 rounded-2xl text-white transition-all cursor-pointer text-left flex items-center gap-3.5 shadow-sm hover:shadow-md ${
-                    selectedResponse === 'question'
-                      ? 'bg-[#1D4ED8] ring-3 ring-[#3B82F6]/40'
-                      : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
-                  }`}
+                  className={`w-full p-4 rounded-2xl text-white transition-all cursor-pointer text-left flex items-center gap-3.5 shadow-sm hover:shadow-md ${selectedResponse === 'question'
+                    ? 'bg-[#1D4ED8] ring-3 ring-[#3B82F6]/40'
+                    : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+                    }`}
                 >
                   <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                     <Mic className="w-6 h-6" />
@@ -962,11 +968,10 @@ export function WorkerInterface({
                     setSelectedResponse('disagree')
                     setResponseSubmitted(false)
                   }}
-                  className={`w-full p-4 rounded-2xl text-white transition-all cursor-pointer text-left flex items-center gap-3.5 shadow-sm hover:shadow-md ${
-                    selectedResponse === 'disagree'
-                      ? 'bg-[#B91C1C] ring-3 ring-[#EF4444]/40'
-                      : 'bg-[#EF4444] hover:bg-[#DC2626]'
-                  }`}
+                  className={`w-full p-4 rounded-2xl text-white transition-all cursor-pointer text-left flex items-center gap-3.5 shadow-sm hover:shadow-md ${selectedResponse === 'disagree'
+                    ? 'bg-[#B91C1C] ring-3 ring-[#EF4444]/40'
+                    : 'bg-[#EF4444] hover:bg-[#DC2626]'
+                    }`}
                 >
                   <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                     <X className="w-6 h-6 stroke-[2.5]" />
@@ -1019,11 +1024,10 @@ export function WorkerInterface({
                         <button
                           type="button"
                           onClick={toggleQuestionRecording}
-                          className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-sm ${
-                            isRecordingQuestion
-                              ? 'bg-[#EF4444] text-white animate-pulse'
-                              : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
-                          }`}
+                          className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-sm ${isRecordingQuestion
+                            ? 'bg-[#EF4444] text-white animate-pulse'
+                            : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
+                            }`}
                           aria-label="Record question"
                         >
                           {isRecordingQuestion ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -1076,11 +1080,10 @@ export function WorkerInterface({
                     <button
                       type="button"
                       onClick={() => toggleDisagreeTerm('wage')}
-                      className={`p-2.5 rounded-xl border text-left font-medium transition-colors cursor-pointer ${
-                        disagreeTerms.wage
-                          ? 'bg-[#FFE4E6] border-[#F43F5E] text-[#9F1239]'
-                          : 'bg-[#FAF7F2] border-[#E8DFD4] text-[#4A423A]'
-                      }`}
+                      className={`p-2.5 rounded-xl border text-left font-medium transition-colors cursor-pointer ${disagreeTerms.wage
+                        ? 'bg-[#FFE4E6] border-[#F43F5E] text-[#9F1239]'
+                        : 'bg-[#FAF7F2] border-[#E8DFD4] text-[#4A423A]'
+                        }`}
                     >
                       {t('worker.renegotiateWage', { wage: dailyWage })}
                     </button>
@@ -1088,11 +1091,10 @@ export function WorkerInterface({
                     <button
                       type="button"
                       onClick={() => toggleDisagreeTerm('hours')}
-                      className={`p-2.5 rounded-xl border text-left font-medium transition-colors cursor-pointer ${
-                        disagreeTerms.hours
-                          ? 'bg-[#FFE4E6] border-[#F43F5E] text-[#9F1239]'
-                          : 'bg-[#FAF7F2] border-[#E8DFD4] text-[#4A423A]'
-                      }`}
+                      className={`p-2.5 rounded-xl border text-left font-medium transition-colors cursor-pointer ${disagreeTerms.hours
+                        ? 'bg-[#FFE4E6] border-[#F43F5E] text-[#9F1239]'
+                        : 'bg-[#FAF7F2] border-[#E8DFD4] text-[#4A423A]'
+                        }`}
                     >
                       {t('worker.renegotiateHours', { hours: workingHours })}
                     </button>
@@ -1100,11 +1102,10 @@ export function WorkerInterface({
                     <button
                       type="button"
                       onClick={() => toggleDisagreeTerm('overtime')}
-                      className={`p-2.5 rounded-xl border text-left font-medium transition-colors cursor-pointer ${
-                        disagreeTerms.overtime
-                          ? 'bg-[#FFE4E6] border-[#F43F5E] text-[#9F1239]'
-                          : 'bg-[#FAF7F2] border-[#E8DFD4] text-[#4A423A]'
-                      }`}
+                      className={`p-2.5 rounded-xl border text-left font-medium transition-colors cursor-pointer ${disagreeTerms.overtime
+                        ? 'bg-[#FFE4E6] border-[#F43F5E] text-[#9F1239]'
+                        : 'bg-[#FAF7F2] border-[#E8DFD4] text-[#4A423A]'
+                        }`}
                     >
                       {t('worker.renegotiateOvertime')}
                     </button>
@@ -1112,11 +1113,10 @@ export function WorkerInterface({
                     <button
                       type="button"
                       onClick={() => toggleDisagreeTerm('payment')}
-                      className={`p-2.5 rounded-xl border text-left font-medium transition-colors cursor-pointer ${
-                        disagreeTerms.payment
-                          ? 'bg-[#FFE4E6] border-[#F43F5E] text-[#9F1239]'
-                          : 'bg-[#FAF7F2] border-[#E8DFD4] text-[#4A423A]'
-                      }`}
+                      className={`p-2.5 rounded-xl border text-left font-medium transition-colors cursor-pointer ${disagreeTerms.payment
+                        ? 'bg-[#FFE4E6] border-[#F43F5E] text-[#9F1239]'
+                        : 'bg-[#FAF7F2] border-[#E8DFD4] text-[#4A423A]'
+                        }`}
                     >
                       {t('worker.renegotiatePayment')}
                     </button>

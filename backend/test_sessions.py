@@ -86,6 +86,145 @@ def test_fetching_existing_session():
     assert data["is_overtime_unresolved"] is False
 
 
+def test_list_sessions():
+    """Test retrieving list of all saved agreement sessions (newest first)."""
+    # Create two test sessions
+    res1 = client.post("/api/sessions", json={
+        "dailyWage": 950,
+        "workingHours": 9,
+        "overtime": 120,
+        "overtimeUnit": "hourly",
+        "paymentSchedule": "Every Saturday",
+    })
+    assert res1.status_code == 201
+    id1 = res1.json()["session_id"]
+
+    res2 = client.post("/api/sessions", json={
+        "dailyWage": 1100,
+        "workingHours": 8,
+        "overtime": 0,
+        "overtimeUnit": "undecided",
+        "paymentSchedule": "Daily",
+    })
+    assert res2.status_code == 201
+    id2 = res2.json()["session_id"]
+
+    list_res = client.get("/api/sessions")
+    assert list_res.status_code == 200
+    sessions = list_res.json()
+    assert isinstance(sessions, list)
+    assert len(sessions) >= 2
+
+    # Verify both IDs are present in list
+    session_ids = [s["session_id"] for s in sessions]
+    assert id1 in session_ids
+    assert id2 in session_ids
+
+    # Verify fields in list item
+    item = next(s for s in sessions if s["session_id"] == id2)
+    assert item["daily_wage"] == 1100
+    assert item["working_hours"] == 8
+    assert item["overtime_unit"] == "undecided"
+    assert item["is_overtime_unresolved"] is True
+    assert "shareable_url" in item
+    assert "status" in item
+    assert "created_at" in item
+
+    # Verify id2 (created later) appears before id1
+    assert session_ids.index(id2) < session_ids.index(id1)
+
+
+def test_agreement_history_lifecycle():
+    """
+    Comprehensive verification of Agreement History feature:
+    1. Contractor creates agreement.
+    2. Agreement is listed in dashboard via GET /api/sessions with correct fields.
+    3. Reopening agreement loads actual saved data (not defaults).
+    4. Contractor updates terms (version increments, NO duplicate session created).
+    5. Worker accesses same session link and sees updated terms.
+    6. Worker responds, and dashboard reflects updated mutual confirmation status.
+    """
+    # 1. Create initial agreement
+    create_payload = {
+        "dailyWage": 850,
+        "workingHours": 8,
+        "overtime": 120,
+        "overtimeUnit": "hourly",
+        "paymentSchedule": "Weekly on Saturdays",
+        "scopeOfWork": "Tiling and Flooring",
+        "contractorLanguage": "te",
+        "workerLanguage": "hi",
+    }
+    create_res = client.post("/api/sessions", json=create_payload)
+    assert create_res.status_code == 201
+    created_data = create_res.json()
+    session_id = created_data["session_id"]
+    assert created_data["daily_wage"] == 850
+    assert created_data["agreement_version"] == 1
+
+    # 2. Check dashboard list
+    list_res = client.get("/api/sessions")
+    assert list_res.status_code == 200
+    all_sessions = list_res.json()
+    matched = [s for s in all_sessions if s["session_id"] == session_id]
+    assert len(matched) == 1, "There must be exactly one entry for this session_id"
+    dashboard_item = matched[0]
+    assert dashboard_item["daily_wage"] == 850
+    assert dashboard_item["working_hours"] == 8
+    assert dashboard_item["overtime"] == 120
+    assert dashboard_item["overtime_unit"] == "hourly"
+    assert dashboard_item["payment_schedule"] == "Weekly on Saturdays"
+    assert dashboard_item["scope_of_work"] == "Tiling and Flooring"
+    assert dashboard_item["status"] == "awaiting_worker_response"
+
+    # 3. Reopen & Update terms (Wage: 950, Hours: 9)
+    update_payload = {
+        "dailyWage": 950,
+        "workingHours": 9,
+        "overtime": 150,
+        "overtimeUnit": "hourly",
+        "paymentSchedule": "Weekly on Saturdays",
+        "scopeOfWork": "Tiling and Flooring",
+    }
+    update_res = client.put(f"/api/sessions/{session_id}", json=update_payload)
+    assert update_res.status_code == 200
+    updated_data = update_res.json()
+    assert updated_data["session_id"] == session_id
+    assert updated_data["agreement_version"] == 2
+    assert updated_data["daily_wage"] == 950
+    assert updated_data["working_hours"] == 9
+
+    # 4. Verify no duplicate sessions were created
+    list_res2 = client.get("/api/sessions")
+    all_sessions2 = list_res2.json()
+    matched2 = [s for s in all_sessions2 if s["session_id"] == session_id]
+    assert len(matched2) == 1, "Update must not create duplicate sessions"
+    assert matched2[0]["daily_wage"] == 950
+    assert matched2[0]["agreement_version"] == 2
+
+    # 5. Worker accesses same agreement via session_id
+    worker_res = client.get(f"/api/sessions/{session_id}")
+    assert worker_res.status_code == 200
+    worker_data = worker_res.json()
+    assert worker_data["daily_wage"] == 950
+    assert worker_data["working_hours"] == 9
+    assert worker_data["agreement_version"] == 2
+
+    # 6. Worker confirms agreement ('understood')
+    resp_res = client.post(f"/api/sessions/{session_id}/responses", json={
+        "responseType": "understood",
+        "message": "Terms accepted",
+    })
+    assert resp_res.status_code == 201
+
+    # 7. Check dashboard shows updated status and mutual confirmation
+    final_list_res = client.get("/api/sessions")
+    final_matched = [s for s in final_list_res.json() if s["session_id"] == session_id]
+    assert len(final_matched) == 1
+    assert final_matched[0]["status"] == "understood"
+    assert final_matched[0]["is_mutually_confirmed"] is True
+
+
 def test_unknown_session_id_returns_404():
     """Test that querying a non-existent session returns an HTTP 404."""
     response = client.get("/api/sessions/non_existent_session_99999")
@@ -265,3 +404,43 @@ def test_invalid_request_data():
     session_id = create_res.json()["session_id"]
     res3 = client.post(f"/api/sessions/{session_id}/responses", json={"responseType": "not_a_valid_type"})
     assert res3.status_code == 422
+    err_body = res3.json()
+    assert "detail" in err_body
+    assert isinstance(err_body["detail"], list)
+
+
+def test_worker_response_alias_normalization():
+    """Test that frontend alias values ('understand', 'disagree', 'changes') normalize cleanly to canonical contracts."""
+    create_res = client.post("/api/sessions", json={
+        "dailyWage": 800,
+        "workingHours": 8,
+        "overtime": 100,
+        "overtimeUnit": "hourly",
+    })
+    session_id = create_res.json()["session_id"]
+
+    # 1. Alias 'understand' should normalize to canonical 'understood' and confirm agreement
+    resp1 = client.post(f"/api/sessions/{session_id}/responses", json={
+        "responseType": "understand",
+        "message": "Understood terms",
+    })
+    assert resp1.status_code == 201
+    data1 = resp1.json()
+    assert data1["response_type"] == "understood"
+
+    session_res = client.get(f"/api/sessions/{session_id}")
+    assert session_res.json()["status"] == "understood"
+    assert session_res.json()["is_mutually_confirmed"] is True
+
+    # 2. Alias 'disagree' should normalize to canonical 'request_changes'
+    resp2 = client.post(f"/api/sessions/{session_id}/responses", json={
+        "responseType": "disagree",
+        "selectedTerms": ["wage"],
+        "message": "Needs higher wage",
+    })
+    assert resp2.status_code == 201
+    assert resp2.json()["response_type"] == "request_changes"
+
+    session_res2 = client.get(f"/api/sessions/{session_id}")
+    assert session_res2.json()["status"] == "changes_requested"
+

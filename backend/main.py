@@ -18,6 +18,7 @@ try:
         init_db,
         create_session,
         get_session,
+        list_sessions,
         update_session,
         add_worker_response,
         get_session_responses,
@@ -28,6 +29,7 @@ except ImportError:
         init_db,
         create_session,
         get_session,
+        list_sessions,
         update_session,
         add_worker_response,
         get_session_responses,
@@ -450,10 +452,16 @@ class WorkerResponseCreateRequest(BaseModel):
     @field_validator("response_type")
     @classmethod
     def validate_response_type(cls, v: str) -> str:
+        # Normalize and accept common aliases while returning the canonical contract
+        v_norm = (v or "").strip().lower()
+        if v_norm in ("understood", "understand"):
+            return "understood"
+        if v_norm in ("request_changes", "disagree", "change", "changes"):
+            return "request_changes"
+        if v_norm == "question":
+            return "question"
         valid_types = {"understood", "question", "request_changes"}
-        if v not in valid_types:
-            raise ValueError(f"Invalid response_type '{v}'. Must be one of: {sorted(valid_types)}")
-        return v
+        raise ValueError(f"Invalid response_type '{v}'. Must be one of: {sorted(valid_types)}")
 
 
 class ContractorReplyRequest(BaseModel):
@@ -709,6 +717,18 @@ def api_create_session(payload: SessionCreateRequest, request: Request):
         data["transcript"] = canonical
     session = create_session(data)
     return format_session_data(session, request)
+
+
+@app.get(
+    "/api/sessions",
+    response_model=List[SessionResponse],
+    tags=["Sessions"],
+    summary="List all agreement sessions",
+    description="Retrieves a list of saved agreement sessions ordered newest first.",
+)
+def api_list_sessions(request: Request, limit: int = 100):
+    sessions = list_sessions(limit=limit)
+    return [format_session_data(s, request) for s in sessions]
 
 
 @app.get(

@@ -162,6 +162,27 @@ def get_session(session_id: str, db_path: Optional[str] = None) -> Optional[Dict
         return session_dict
 
 
+def list_sessions(limit: int = 100, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """
+    Retrieves all agreement sessions from SQLite, newest first.
+    """
+    with get_db_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT * FROM sessions
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ?
+        """, (limit,))
+        rows = cursor.fetchall()
+        result = []
+        for row in rows:
+            session_dict = dict(row)
+            overtime_unit = session_dict.get("overtime_unit", "unconfirmed")
+            session_dict["is_overtime_unresolved"] = overtime_unit in ("unconfirmed", "undecided")
+            result.append(session_dict)
+        return result
+
+
 def update_session(session_id: str, data: Dict[str, Any], db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """
     Updates an existing session. If agreement terms are modified, increments agreement_version

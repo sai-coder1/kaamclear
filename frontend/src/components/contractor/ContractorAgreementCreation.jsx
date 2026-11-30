@@ -26,29 +26,58 @@ import { LanguageSwitcher } from '../common/LanguageSwitcher'
 import { useLanguage } from '../../context/useLanguage'
 import { parseAgreementSpeech } from '../../utils/speechParser'
 import { getApiBaseUrl } from '../../config/api'
+import { formatApiErrorMessage } from '../../utils/apiError'
 
 export function ContractorAgreementCreation({ onBack, onShareWithWorker, initialAgreement }) {
   const { activeLanguage, participantLanguages, supportedLanguages, t } = useLanguage()
 
   // Structured Agreement Terms State (defaults: ₹700, 8h, ₹100/hr, Every Saturday)
   const [agreement, setAgreement] = useState(() => ({
-    dailyWage: initialAgreement?.dailyWage ?? 700,
-    workingHours: initialAgreement?.workingHours ?? 8,
+    dailyWage: initialAgreement?.daily_wage ?? initialAgreement?.dailyWage ?? 700,
+    workingHours: initialAgreement?.working_hours ?? initialAgreement?.workingHours ?? 8,
     overtime: initialAgreement?.overtime ?? 100,
-    overtimeUnit: initialAgreement?.overtimeUnit ?? 'hourly', // 'hourly' | 'fixed' | 'undecided' | 'unconfirmed'
-    paymentSchedule: initialAgreement?.paymentSchedule ?? 'Every Saturday',
-    scopeOfWork: initialAgreement?.scopeOfWork ?? 'Masonry & Plastering',
+    overtimeUnit: initialAgreement?.overtime_unit ?? initialAgreement?.overtimeUnit ?? 'hourly', // 'hourly' | 'fixed' | 'undecided' | 'unconfirmed'
+    paymentSchedule: initialAgreement?.payment_schedule ?? initialAgreement?.paymentSchedule ?? 'Every Saturday',
+    scopeOfWork: initialAgreement?.scope_of_work ?? initialAgreement?.scopeOfWork ?? 'Masonry & Plastering',
   }))
 
   const [clarificationError, setClarificationError] = useState(null)
 
-  // Real backend shared session state
-  const [activeSession, setActiveSession] = useState(null)
+  // Real backend shared session state: initialized from initialAgreement when reopening an existing session
+  const [activeSession, setActiveSession] = useState(() => {
+    const sid = initialAgreement?.session_id || initialAgreement?.sessionId
+    if (sid) {
+      return {
+        session_id: sid,
+        status: initialAgreement.status || 'awaiting_worker_response',
+        agreement_version: initialAgreement.agreement_version || initialAgreement.agreementVersion || 1,
+        shareable_url:
+          initialAgreement.shareable_url ||
+          initialAgreement.shareableUrl ||
+          `${window.location.origin}/?session=${sid}`,
+        daily_wage: initialAgreement.daily_wage ?? initialAgreement.dailyWage,
+        working_hours: initialAgreement.working_hours ?? initialAgreement.workingHours,
+        overtime: initialAgreement.overtime,
+        overtime_unit: initialAgreement.overtime_unit || initialAgreement.overtimeUnit || 'hourly',
+        payment_schedule: initialAgreement.payment_schedule || initialAgreement.paymentSchedule,
+        scope_of_work: initialAgreement.scope_of_work || initialAgreement.scopeOfWork,
+        contractor_language: initialAgreement.contractor_language || initialAgreement.contractorLanguage || 'te',
+        worker_language: initialAgreement.worker_language || initialAgreement.workerLanguage || 'hi',
+        transcript: initialAgreement.transcript,
+        translated_text: initialAgreement.translated_text || initialAgreement.translatedText,
+        is_mutually_confirmed: initialAgreement.is_mutually_confirmed ?? false,
+        is_overtime_unresolved: initialAgreement.is_overtime_unresolved ?? false,
+        latest_response: initialAgreement.latest_response || null,
+        ...initialAgreement,
+      }
+    }
+    return null
+  })
   const [isCreatingSession, setIsCreatingSession] = useState(false)
   const [sessionError, setSessionError] = useState(null)
   const [linkCopied, setLinkCopied] = useState(false)
   const [, setWorkerResponses] = useState([])
-  const [latestResponse, setLatestResponse] = useState(null)
+  const [latestResponse, setLatestResponse] = useState(() => initialAgreement?.latest_response || null)
   const [contractorReplyText, setContractorReplyText] = useState('')
   const [isSubmittingReply, setIsSubmittingReply] = useState(false)
   const [replyStatus, setReplyStatus] = useState(null)
@@ -95,17 +124,17 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
   }
 
   // Voice Translation pipeline outputs
-  const [hasVoiceRecorded, setHasVoiceRecorded] = useState(false)
+  const [hasVoiceRecorded, setHasVoiceRecorded] = useState(() => Boolean(initialAgreement?.transcript))
   const [recognizedTranscript, setRecognizedTranscript] = useState(() =>
-    buildSentence({
-      dailyWage: initialAgreement?.dailyWage ?? 700,
-      workingHours: initialAgreement?.workingHours ?? 8,
+    initialAgreement?.transcript || buildSentence({
+      dailyWage: initialAgreement?.daily_wage ?? initialAgreement?.dailyWage ?? 700,
+      workingHours: initialAgreement?.working_hours ?? initialAgreement?.workingHours ?? 8,
       overtime: initialAgreement?.overtime ?? 100,
-      overtimeUnit: initialAgreement?.overtimeUnit ?? 'hourly',
-      paymentSchedule: initialAgreement?.paymentSchedule ?? 'Every Saturday',
+      overtimeUnit: initialAgreement?.overtime_unit ?? initialAgreement?.overtimeUnit ?? 'hourly',
+      paymentSchedule: initialAgreement?.payment_schedule ?? initialAgreement?.paymentSchedule ?? 'Every Saturday',
     })
   )
-  const [translatedText, setTranslatedText] = useState('')
+  const [translatedText, setTranslatedText] = useState(() => initialAgreement?.translated_text || initialAgreement?.translatedText || '')
   const [translatedAudioUrl, setTranslatedAudioUrl] = useState(null)
   const [isPlayingAudio, setIsPlayingAudio] = useState(false)
 
@@ -161,8 +190,7 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => null)
-        const errorDetail = errorData?.detail || `API request failed with status ${response.status}`
-        throw new Error(errorDetail)
+        throw new Error(formatApiErrorMessage(errorData, response.status))
       }
 
       const data = await response.json()
@@ -451,7 +479,7 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => null)
-        throw new Error(errJson?.detail || `Session creation failed with HTTP ${res.status}`)
+        throw new Error(formatApiErrorMessage(errJson, res.status))
       }
 
       const session = await res.json()
@@ -532,7 +560,7 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
       })
       if (!res.ok) {
         const errJson = await res.json().catch(() => null)
-        throw new Error(errJson?.detail || `Failed to send reply (HTTP ${res.status})`)
+        throw new Error(formatApiErrorMessage(errJson, res.status))
       }
       const data = await res.json()
       setLatestResponse(data)
@@ -571,7 +599,7 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => null)
-        throw new Error(errJson?.detail || 'Failed to update agreement session.')
+        throw new Error(formatApiErrorMessage(errJson, res.status))
       }
 
       const updated = await res.json()
@@ -639,7 +667,7 @@ export function ContractorAgreementCreation({ onBack, onShareWithWorker, initial
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium text-[#6B635B] hover:text-[#1F1A17] hover:bg-[#F2ECE3] transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{t('common.back')}</span>
+          <span>{activeSession ? (t('contractorDashboard.title') || 'My Agreements') : t('common.back')}</span>
         </button>
 
         <div className="flex items-center gap-2">
